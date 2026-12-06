@@ -1,5 +1,7 @@
 # botreg
 
+English | [繁體中文](README.zh-TW.md)
+
 Log-driven bot registry, identity verifier and policy generator.
 **Observe first, enforce later.**
 
