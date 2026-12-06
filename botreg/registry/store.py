@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import ipaddress
 import json
 import re
 import sqlite3
@@ -236,6 +237,24 @@ class Store:
             "ON CONFLICT(ua) DO UPDATE SET verdict = excluded.verdict, updated_at = excluded.updated_at",
             (ua, verdict, now_iso()),
         )
+
+    def ip_ignores(self):
+        return self.db.execute("SELECT cidr, note, updated_at FROM ip_ignores ORDER BY cidr").fetchall()
+
+    def add_ip_ignore(self, cidr: str, note: str | None = None) -> str:
+        """Store an address or network (normalised, host bits cleared). Returns the stored CIDR."""
+        net = str(ipaddress.ip_network(cidr.strip(), strict=False))
+        self.db.execute(
+            "INSERT INTO ip_ignores (cidr, note, updated_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(cidr) DO UPDATE SET note = COALESCE(excluded.note, ip_ignores.note), "
+            "updated_at = excluded.updated_at",
+            (net, note, now_iso()),
+        )
+        return net
+
+    def remove_ip_ignore(self, cidr: str) -> bool:
+        net = str(ipaddress.ip_network(cidr.strip(), strict=False))
+        return self.db.execute("DELETE FROM ip_ignores WHERE cidr = ?", (net,)).rowcount > 0
 
     # -- review queue ----------------------------------------------------
     def queue_unknown(self, ua: str, hits: int, ips: set[str], paths: list[str], first: str | None,

@@ -10,6 +10,7 @@ from ..verify.fcrdns import DnsInconclusive
 from .classifier import Classifier
 
 MAX_IPS_PER_UA = 20000
+IGNORED_IP_SUBJECT = "(ignored-ip)"
 
 
 @dataclass
@@ -47,6 +48,7 @@ class Report:
     queue: Counter = field(default_factory=Counter)
     cdn_hits: Counter = field(default_factory=Counter)
     cdn_origin_hits: Counter = field(default_factory=Counter)
+    ignored_ip_hits: Counter = field(default_factory=Counter)  # ignore-list network -> hits
     ua_stats: dict = field(default_factory=dict)
 
     def to_dict(self, top: int = 20) -> dict:
@@ -71,6 +73,7 @@ class Report:
             "review_queue": dict(self.queue),
             "cdn_edge_hits": dict(self.cdn_hits),
             "cdn_origin_hits": dict(self.cdn_origin_hits),
+            "ignored_ip_hits": dict(self.ignored_ip_hits),
         }
 
 
@@ -83,6 +86,7 @@ def analyze(store, paths: list[str], fmt: str = "auto", use_dns: bool = True, fo
     clf = Classifier(store, use_dns=use_dns, resolver=resolver, dns_timeout=dns_timeout)
     rep = Report()
     cells: Counter = Counter()  # (ua, ip or "", day) -> hits; ip kept only for verifiable claims
+    ignored: dict = defaultdict(lambda: [0, set()])  # day -> [hits, ips] from ignore-list addresses
     stats = rep.ua_stats
 
     for path in paths:
@@ -96,6 +100,13 @@ def analyze(store, paths: list[str], fmt: str = "auto", use_dns: bool = True, fo
                 bad += 1
                 continue
             n += 1
+            net = clf.ignored_ip(hit.ip)
+            if net:  # own monitoring and the like: kept out of every statistic and the review queue
+                rep.ignored_ip_hits[net] += 1
+                d = ignored[_day(hit)]
+                d[0] += 1
+                d[1].add(hit.ip)
+                continue
             st = stats.get(hit.ua)
             if st is None:
                 st = stats[hit.ua] = UAStat()
@@ -164,6 +175,11 @@ def analyze(store, paths: list[str], fmt: str = "auto", use_dns: bool = True, fo
         t = traffic[(day, subject, v.status)]
         t[0] += n
         t[1] |= ips
+
+    for day, (hits, ips) in ignored.items():
+        rep.status_hits["ignored"] += hits
+        rep.status_ips["ignored"] |= ips
+        traffic[(day, IGNORED_IP_SUBJECT, "ignored")] = [hits, ips]
 
     for (day, subject, status), (hits, ips) in traffic.items():
         store.add_traffic(day, subject, status, hits, len(ips))

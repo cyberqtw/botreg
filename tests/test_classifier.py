@@ -33,6 +33,26 @@ class ClassifierTest(unittest.TestCase):
         selfhosted = c.classify("WordPress/6.7; https://blog.wordpress.com", "203.0.113.9")
         self.assertNotEqual(selfhosted.bot["name"] if selfhosted.bot else None, "WordPress.com")
 
+    def test_ignored_addresses(self):
+        self.store.add_ip_ignore("203.0.113.0/28", "own monitoring")
+        self.store.add_ip_ignore("2001:db8:1::5")
+        c = self.clf()
+        v = c.classify(GOOG, "203.0.113.9")  # would be an impersonator, but the address is ignored
+        self.assertEqual((v.status, v.bot), ("ignored", None))
+        self.assertIn("203.0.113.0/28", v.detail)
+        self.assertEqual(c.classify(CHROME, "2001:db8:1::5").status, "ignored")
+        self.assertEqual(c.classify(CHROME, "::ffff:203.0.113.1").status, "ignored")  # IPv4-mapped
+        self.assertEqual(c.classify(GOOG, "203.0.113.50").status, "impersonator")  # outside the /28
+        self.assertEqual(c.classify(CHROME, "garbage").status, "browser")
+
+    def test_ignore_list_storage(self):
+        self.assertEqual(self.store.add_ip_ignore(" 198.51.100.77/24 "), "198.51.100.0/24")
+        self.assertEqual([r["cidr"] for r in self.store.ip_ignores()], ["198.51.100.0/24"])
+        self.assertTrue(self.store.remove_ip_ignore("198.51.100.0/24"))
+        self.assertFalse(self.store.remove_ip_ignore("198.51.100.0/24"))
+        with self.assertRaises(ValueError):
+            self.store.add_ip_ignore("not-an-ip")
+
     def test_cdn_edge_is_never_impersonator(self):
         v = self.clf().classify(GOOG, "104.23.96.16")  # Cloudflare edge: log lacks the real client IP
         self.assertEqual(v.status, "unverified")

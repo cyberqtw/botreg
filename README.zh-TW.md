@@ -11,7 +11,7 @@ botreg 不是 WAF，也不是封鎖清單。它從你自己的存取記錄回答
    （[crawler-user-agents](https://github.com/monperrus/crawler-user-agents)、
    [ai.robots.txt](https://github.com/ai-robots-txt/ai.robots.txt)，以及選用的
    [Cloudflare Radar](https://radar.cloudflare.com/bots)）。
-2. **它說的是真的嗎？** 用業者公布的 IP 範圍（Google、Bing、OpenAI、Perplexity、Apple、
+2. **它說的是真的嗎？** 用業者公布的 IP 範圍（Google、Bing、OpenAI、Anthropic、Perplexity、Apple、
    Common Crawl、DuckDuckGo、Automattic／WordPress.com）或正向確認反向 DNS（Google、Bing、Apple、
    Yandex、Baidu、Naver、Shareaholic）
    核對來源 IP。
@@ -33,6 +33,7 @@ User-Agent 是任意文字。只靠 UA 封鎖，兩頭都會出錯：爬蟲可�
 | `declared`     | 已知的 bot，但**無法**驗證（見下文）                         | 依規則       |
 | `unknown-bot`  | 看起來像 bot、但不在任何登錄庫裡的 UA，會進入審查佇列        | 限速         |
 | `browser` / `other` | 從 UA 看不是 bot                                        | 無           |
+| `ignored`      | 審查時標為忽略的 UA，或來源位址在忽略清單上                  | 無           |
 
 `impersonator` 是最可靠的訊號，也是最適合自動封鎖的一種。
 
@@ -70,6 +71,15 @@ botreg generate --policy policy.toml -o out/ --enforce
 
 其他指令：`botreg show NAME`、`botreg check --ua ... --ip ...`、`botreg stats --days 30`、
 `botreg sources`、`botreg review --list` / `--mark ID --as bot|human|ignore`。
+
+自家的監控與辦公室網路，流量可能比真實訪客還大。把它們加進忽略清單後，`analyze` 會把這些位址排除在
+所有統計與審查佇列之外（已記錄的歷史不會改變，產生的伺服器規則也不受影響）：
+
+```sh
+botreg ignore-ip add 203.0.113.7 2001:db8:10::/48 --note "uptime monitor"
+botreg ignore-ip list
+botreg ignore-ip remove 203.0.113.7
+```
 
 建議每天執行 `sync`，並對輪替後的記錄檔執行 `analyze`，例如用 systemd timer：
 

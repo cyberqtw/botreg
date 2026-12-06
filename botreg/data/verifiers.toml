@@ -19,12 +19,14 @@ bots = [
   "Google-InspectionTool", "GoogleOther", "GoogleOther-Image", "GoogleOther-Video",
   "AdsBot-Google", "AdsBot-Google-Mobile", "Mediapartners-Google", "APIs-Google",
   "FeedFetcher-Google", "Google Feed Fetcher", "Google-Read-Aloud", "Google-Site-Verification", "Google-CloudVertexBot",
+  "Google-Agent",
 ]
 ip_ranges = [
   "https://developers.google.com/static/crawling/ipranges/common-crawlers.json",
   "https://developers.google.com/static/crawling/ipranges/special-crawlers.json",
   "https://developers.google.com/static/crawling/ipranges/user-triggered-fetchers.json",
   "https://developers.google.com/static/crawling/ipranges/user-triggered-fetchers-google.json",
+  "https://developers.google.com/static/crawling/ipranges/user-triggered-agents.json",
 ]
 rdns = ["googlebot.com", "google.com"]
 
@@ -46,6 +48,18 @@ ip_ranges = [
   "https://openai.com/searchbot.json",
   "https://openai.com/chatgpt-user.json",
 ]
+
+# https://support.claude.com/en/articles/8896518 links one list for Anthropic's crawlers.
+# Only ClaudeBot is bound to it: in 14 days of logs from three sites, 20,458 of 20,459 ClaudeBot
+# requests came from it. Claude-User is left unverifiable on purpose: server-side fetches come from
+# addresses outside the list, and Claude Code sends "Claude-User (claude-code/...)" from the user's
+# own machine. Claude-SearchBot is not bound until real traffic shows where it comes from.
+[[verifier]]
+group = "anthropic"
+operator = "Anthropic"
+operator_type = "company"
+bots = ["ClaudeBot"]
+ip_ranges = ["https://claude.com/crawling/bots.json"]
 
 [[verifier]]
 group = "perplexity"

@@ -28,6 +28,18 @@ class AnalyzeTest(unittest.TestCase):
         q = {r["ua"]: r for r in self.store.queue()}
         self.assertEqual(q["FooCrawler/1.0 (+https://foo.example/bot)"]["hits"], 6)
 
+    def test_ignored_addresses_are_left_out(self):
+        self.store.add_ip_ignore("203.0.113.50")
+        self.store.add_ip_ignore("192.0.2.96/29")  # FooCrawler host plus .97 (curl) and .98 (empty UA)
+        rep = analyze(self.store, [LOG], use_dns=False)
+        self.assertEqual(rep.lines, 37)
+        self.assertEqual(rep.ignored_ip_hits, {"203.0.113.50/32": 3, "192.0.2.96/29": 8})
+        self.assertEqual(rep.status_hits["ignored"], 11)
+        self.assertEqual(rep.status_hits["impersonator"], 1)  # only GPTBot is left
+        self.assertNotIn("FooCrawler/1.0 (+https://foo.example/bot)", {r["ua"] for r in self.store.queue()})
+        rows = {(r["subject"], r["status"]): (r["hits"], r["ips"]) for r in self.store.traffic()}
+        self.assertEqual(rows[("(ignored-ip)", "ignored")], (11, 4))
+
     def test_cdn_edge_origin_and_no_request(self):
         ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
         lines = [

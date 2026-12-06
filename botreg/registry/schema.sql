@@ -100,3 +100,10 @@ CREATE TABLE IF NOT EXISTS dns_cache (
   ptr        TEXT NOT NULL,
   checked_at TEXT NOT NULL
 );
+
+-- Addresses left out of analysis entirely (the site's own monitoring, staff networks).
+CREATE TABLE IF NOT EXISTS ip_ignores (
+  cidr       TEXT PRIMARY KEY,
+  note       TEXT,
+  updated_at TEXT NOT NULL
+);

@@ -81,6 +81,9 @@ def print_report(rep, top: int) -> None:
     for cdn, n in rep.cdn_hits.items():
         print(f"WARNING: {n} requests ({_pct(n, total).strip()}) were logged with {cdn} edge addresses. The log records\n"
               f"  the proxy, not the client: configure mod_remoteip / realip. Those claims are left unverified.\n")
+    if rep.ignored_ip_hits:
+        nets = ", ".join(f"{net} ({n})" for net, n in rep.ignored_ip_hits.most_common())
+        print(f"NOTE: {sum(rep.ignored_ip_hits.values())} requests from ignored addresses were left out: {nets}\n")
     for cdn, n in rep.cdn_origin_hits.items():
         print(f"NOTE: {n} requests came from {cdn}'s own outbound network (e.g. Workers). Logged correctly:\n"
               f"  the CDN customer behind them is not visible. Those claims are left unverified.\n")
@@ -298,6 +301,33 @@ def cmd_stats(args, store: Store) -> int:
     return 0
 
 
+def cmd_ignore_ip(args, store: Store) -> int:
+    if args.action == "list":
+        for r in store.ip_ignores():
+            print(f"{r['cidr']:<44}{r['updated_at']}  {r['note'] or ''}")
+        return 0
+    if not args.cidr:
+        print("give at least one address or CIDR", file=sys.stderr)
+        return 1
+    rc = 0
+    for c in args.cidr:
+        try:
+            if args.action == "add":
+                print(f"ignoring {store.add_ip_ignore(c, args.note)}")
+            elif store.remove_ip_ignore(c):
+                print(f"removed {c}")
+            else:
+                print(f"{c} is not on the ignore list", file=sys.stderr)
+                rc = 1
+        except ValueError as e:
+            print(f"{c}: {e}", file=sys.stderr)
+            rc = 1
+    store.commit()
+    if args.action == "add" and rc == 0:
+        print("applies to logs analysed from now on; history already recorded is not changed")
+    return rc
+
+
 def cmd_sources(args, store: Store) -> int:
     for s in store.sources():
         print(f"{s['name']:<22}{s['status'] or '-':<14}{s['items'] or 0:>7}  {s['fetched_at']}  {s['license']}")
@@ -371,6 +401,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--bot", help="one subject, per day")
     p.add_argument("--top", type=int, default=30)
     p.set_defaults(fn=cmd_stats)
+
+    p = sub.add_parser("ignore-ip", help="leave addresses (own monitoring, staff) out of analysis")
+    p.add_argument("action", choices=["add", "remove", "list"])
+    p.add_argument("cidr", nargs="*", help="addresses or networks, e.g. 203.0.113.7 or 2001:db8::/48")
+    p.add_argument("--note", help="why (stored with the entry)")
+    p.set_defaults(fn=cmd_ignore_ip)
 
     p = sub.add_parser("sources", help="list data sources, freshness and licences")
     p.set_defaults(fn=cmd_sources)

@@ -9,15 +9,17 @@ Statuses
   unknown-bot   bot-like UA that no registry pattern matches; goes to the review queue
   browser       looks like a normal browser (or was marked human in review)
   other         neither browser-like nor bot-like (apps, odd clients)
-  ignored       marked "ignore" in review
+  ignored       marked "ignore" in review, or the address is on the ignore list (`botreg ignore-ip`)
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 from dataclasses import dataclass
 from typing import Any
 
+from ..util import norm_ip
 from ..verify.fcrdns import DnsVerifier
 from ..verify.ip_range_match import RangeIndex
 
@@ -49,6 +51,19 @@ class Classifier:
         self._ua: dict[str, Any] = {}
         self._ip: dict[tuple[int, str], Verdict] = {}
         self._cdn: dict[str, str | None] = {}
+        self._ignore_nets = [ipaddress.ip_network(r["cidr"]) for r in store.ip_ignores()]
+        self._ignored: dict[str, str | None] = {}
+
+    def ignored_ip(self, ip: str) -> str | None:
+        """The ignore-list network containing ip, or None."""
+        if not self._ignore_nets:
+            return None
+        if ip not in self._ignored:
+            n = norm_ip(ip)
+            a = ipaddress.ip_address(n) if n else None
+            self._ignored[ip] = next((str(net) for net in self._ignore_nets
+                                      if a is not None and a.version == net.version and a in net), None)
+        return self._ignored[ip]
 
     def cdn(self, ip: str) -> str | None:
         if ip not in self._cdn:
@@ -140,5 +155,8 @@ class Classifier:
         return res
 
     def classify(self, ua: str, ip: str) -> Verdict:
+        net = self.ignored_ip(ip)
+        if net:
+            return Verdict("ignored", None, f"address on the ignore list ({net})")
         v = self.classify_ua(ua)
         return self.verify(v.bot, ip) if v.status == "claimed" else v

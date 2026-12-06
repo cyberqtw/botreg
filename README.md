@@ -12,7 +12,7 @@ botreg is not a WAF and not a blocklist. It answers three questions from your ow
    [ai.robots.txt](https://github.com/ai-robots-txt/ai.robots.txt), optionally
    [Cloudflare Radar](https://radar.cloudflare.com/bots)).
 2. **Is the claim true?** Checks the client IP against operator-published ranges (Google, Bing,
-   OpenAI, Perplexity, Apple, Common Crawl, DuckDuckGo, Automattic/WordPress.com) or
+   OpenAI, Anthropic, Perplexity, Apple, Common Crawl, DuckDuckGo, Automattic/WordPress.com) or
    forward-confirmed reverse DNS (Google, Bing, Apple, Yandex, Baidu, Naver, Shareaholic).
 3. **What is new?** Bot-like User-Agents nobody has catalogued yet go to a review queue.
 
@@ -33,6 +33,7 @@ verdicts:
 | `declared`     | known bot that *cannot* be verified (see below)                           | per policy     |
 | `unknown-bot`  | bot-like UA not in any registry; goes to the review queue                 | rate limit     |
 | `browser` / `other` | not a bot by its UA                                                  | -              |
+| `ignored`      | UA marked "ignore" in review, or the address is on the ignore list        | -              |
 
 `impersonator` is the most reliable signal, and the safest one to block automatically.
 
@@ -71,6 +72,16 @@ botreg generate --policy policy.toml -o out/ --enforce
 
 Other commands: `botreg show NAME`, `botreg check --ua ... --ip ...`, `botreg stats --days 30`,
 `botreg sources`, `botreg review --list` / `--mark ID --as bot|human|ignore`.
+
+Your own uptime monitors and office networks can dwarf real traffic. Put them on the ignore list
+and `analyze` leaves them out of every count and of the review queue (history already recorded is
+not changed; generated server rules are not affected):
+
+```sh
+botreg ignore-ip add 203.0.113.7 2001:db8:10::/48 --note "uptime monitor"
+botreg ignore-ip list
+botreg ignore-ip remove 203.0.113.7
+```
 
 Run `sync` daily and `analyze` on rotated logs, for example with a systemd timer:
 
