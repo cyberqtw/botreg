@@ -8,6 +8,7 @@ botreg-out/
 # never commit real access logs
 *.log
 !tests/fixtures/sample-access.log
+!tests/fixtures/behaviour-access.log
 *.log.gz
 
 # private ops notes (hosts, IPs)
