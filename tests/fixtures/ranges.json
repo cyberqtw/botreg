@@ -23,5 +23,6 @@
       }
     ]
   },
-  "https://example.test/cf-v4": "104.16.0.0/13\n172.64.0.0/13\n"
+  "https://example.test/cf-v4": "104.16.0.0/13\n172.64.0.0/13\n",
+  "https://example.test/jetpack-v4.txt": "122.248.245.244/32\n192.0.64.0/18\n"
 }

@@ -37,6 +37,14 @@ category = "search-engine"
 bots = ["yacybot"]
 note = "Decentralised P2P crawler."
 
+[[verifier]]
+group = "automattic"
+operator = "Automattic"
+operator_type = "company"
+bots = ["WordPress.com"]
+patterns = { "WordPress.com" = "^WordPress\\.com;" }
+ip_ranges = ["https://example.test/jetpack-v4.txt"]
+
 [[cdn]]
 group = "cloudflare"
 ranges = ["https://example.test/cf-v4"]

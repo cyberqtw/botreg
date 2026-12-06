@@ -12,7 +12,8 @@ botreg 不是 WAF，也不是封鎖清單。它從你自己的存取記錄回答
    [ai.robots.txt](https://github.com/ai-robots-txt/ai.robots.txt)，以及選用的
    [Cloudflare Radar](https://radar.cloudflare.com/bots)）。
 2. **它說的是真的嗎？** 用業者公布的 IP 範圍（Google、Bing、OpenAI、Perplexity、Apple、
-   Common Crawl、DuckDuckGo）或正向確認反向 DNS（Google、Bing、Apple、Yandex、Baidu、Naver）
+   Common Crawl、DuckDuckGo、Automattic／WordPress.com）或正向確認反向 DNS（Google、Bing、Apple、
+   Yandex、Baidu、Naver、Shareaholic）
    核對來源 IP。
 3. **有哪些是新的？** 還沒有人收錄、但看起來像 bot 的 User-Agent 會進入審查佇列。
 
@@ -135,8 +136,8 @@ burst = 20
 - **Cloudflare**：觀察模式使用的 `log` 動作只有 Enterprise 方案可用。其他方案可以把這些運算式拿來當
   Security Analytics 的篩選條件。免費方案只能有一條限速規則（週期 10 秒）。`contains` 無法判斷字詞邊界，
   所以少於 5 個字元的字串不會放進規則。
-- nginx 與 Apache 只能偵測有公布 IP 範圍的 bot 是否被冒名。只能靠反向 DNS 驗證的 bot（Yandex、Baidu）
-  由 `botreg analyze` 離線驗證。
+- nginx 與 Apache 只能偵測有公布 IP 範圍的 bot 是否被冒名。只能靠反向 DNS 驗證的 bot（Yandex、Baidu、
+  Shareaholic）由 `botreg analyze` 離線驗證。
 
 加上 `--scope actionable` 會略過那些已允許、而且不會被更嚴格規則抓到的 bot，nginx 與 Apache 的設定檔會比較小。
 

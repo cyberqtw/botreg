@@ -24,6 +24,15 @@ class ClassifierTest(unittest.TestCase):
         v = c.classify(GOOG, "203.0.113.50")
         self.assertEqual((v.status, v.bot["name"]), ("impersonator", "Googlebot"))
 
+    def test_plain_text_ranges_and_anchored_pattern(self):
+        c = self.clf()
+        pingback = "WordPress.com; https://example.wordpress.com; verifying pingback from 192.0.2.1"
+        self.assertEqual(c.classify(pingback, "192.0.112.12").status, "verified")
+        v = c.classify("WordPress.com; https://wordpress.com", "198.51.100.23")  # scanner copying the UA
+        self.assertEqual((v.status, v.bot["name"]), ("impersonator", "WordPress.com"))
+        selfhosted = c.classify("WordPress/6.7; https://blog.wordpress.com", "203.0.113.9")
+        self.assertNotEqual(selfhosted.bot["name"] if selfhosted.bot else None, "WordPress.com")
+
     def test_cdn_edge_is_never_impersonator(self):
         v = self.clf().classify(GOOG, "104.23.96.16")  # Cloudflare edge: log lacks the real client IP
         self.assertEqual(v.status, "unverified")

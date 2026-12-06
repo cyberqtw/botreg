@@ -4,6 +4,8 @@
 #   ip_ranges : operator-published JSON lists ({"prefixes":[{"ipv4Prefix":..},{"ipv6Prefix":..}]})
 #   rdns      : forward-confirmed reverse DNS suffixes (PTR must end in one, and resolve back to the IP)
 # A verifier with neither marks its bots as unverifiable by design (distributed software, tools).
+# patterns  : optional { name = regex } for bots the verifier creates, when the bare name would
+#             match too widely as a literal.
 #
 # Only list rDNS suffixes that the operator alone controls. Do NOT add shared cloud suffixes
 # such as googleusercontent.com or amazonaws.com: any customer VM gets those PTR names.
@@ -16,7 +18,7 @@ bots = [
   "Googlebot", "Googlebot-Image", "Googlebot-News", "Googlebot-Video", "Storebot-Google",
   "Google-InspectionTool", "GoogleOther", "GoogleOther-Image", "GoogleOther-Video",
   "AdsBot-Google", "AdsBot-Google-Mobile", "Mediapartners-Google", "APIs-Google",
-  "FeedFetcher-Google", "Google-Read-Aloud", "Google-Site-Verification", "Google-CloudVertexBot",
+  "FeedFetcher-Google", "Google Feed Fetcher", "Google-Read-Aloud", "Google-Site-Verification", "Google-CloudVertexBot",
 ]
 ip_ranges = [
   "https://developers.google.com/static/crawling/ipranges/common-crawlers.json",
@@ -100,6 +102,36 @@ operator = "Naver"
 operator_type = "company"
 bots = ["Yeti"]
 rdns = ["naver.com"]
+
+# Automattic runs WordPress.com and Jetpack. Its fetchers send "WordPress.com; <site URL>" (pingback
+# verification, link fetches). Scanners copy this string to probe /xmlrpc.php and /wp-json user lists.
+[[verifier]]
+group = "automattic"
+category = "other"
+operator = "Automattic"
+operator_type = "company"
+bots = ["WordPress.com"]
+# Anchored: "WordPress/6.x; https://blog.wordpress.com" is self-hosted WordPress, not Automattic.
+patterns = { "WordPress.com" = "^WordPress\\.com;" }
+ip_ranges = ["https://jetpack.com/ips-v4.txt"]
+
+[[verifier]]
+group = "shareaholic"
+category = "social-preview"
+operator = "Shareaholic"
+operator_type = "company"
+bots = ["Shareaholic"]
+rdns = ["shareaholic.com"]
+
+# Dcard (Taiwanese forum) link previews come from Google Cloud without a PTR name and no published
+# list, so the claim cannot be checked. Listed so the UA is identified instead of queued for review.
+[[verifier]]
+group = "dcard"
+category = "social-preview"
+operator = "Dcard"
+operator_type = "company"
+bots = ["Dcard-link-preview-bot"]
+note = "Google Cloud addresses, no rDNS and no published ranges."
 
 # Distributed: YaCy is peer-to-peer search software. Every peer crawls from its own address,
 # so there is no operator, no IP list and no rDNS to check. Identity cannot be verified;

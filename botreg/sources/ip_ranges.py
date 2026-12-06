@@ -63,6 +63,16 @@ def parse_prefixes(data: dict) -> list[str]:
     return out
 
 
+def parse_ranges(body: bytes | str) -> list[str]:
+    """Operator range list: the common JSON format, or one CIDR per line (e.g. jetpack.com/ips-v4.txt)."""
+    text = body.decode("utf-8", "replace") if isinstance(body, bytes) else body
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return parse_plain(text)
+    return parse_prefixes(data) if isinstance(data, dict) else []
+
+
 def method_for(v: dict) -> str:
     if v.get("ip_ranges"):
         return "ip_ranges"
@@ -86,7 +96,9 @@ def apply_verifier(store, v: dict) -> None:
         row = store.find_bot(name, fuzzy=True)
         if row is None:
             bot_id = store.create_bot(name, "verifier", category=v.get("category"), robots_token=name, **fields)
-            store.add_pattern(bot_id, name, "literal", "verifiers")
+            # 'patterns' maps a bot name to a regex when the bare name would match too widely.
+            rx = v.get("patterns", {}).get(name)
+            store.add_pattern(bot_id, rx or name, "regex" if rx else "literal", "verifiers")
         else:
             store.update_bot(row["id"], "verifier", set_=fields, fill={"category": v.get("category")})
 
@@ -126,7 +138,7 @@ def sync(store, verifiers: list[dict], fetch: bool = True, cdns: list[dict] | No
         for url in v.get("ip_ranges", []):
             try:
                 res = http_get(url)
-                cidrs = parse_prefixes(json.loads(res.body))
+                cidrs = parse_ranges(res.body)
                 if not cidrs:
                     raise ValueError("no prefixes in response")
                 store.replace_ranges(v["group"], url, cidrs)

@@ -12,8 +12,8 @@ botreg is not a WAF and not a blocklist. It answers three questions from your ow
    [ai.robots.txt](https://github.com/ai-robots-txt/ai.robots.txt), optionally
    [Cloudflare Radar](https://radar.cloudflare.com/bots)).
 2. **Is the claim true?** Checks the client IP against operator-published ranges (Google, Bing,
-   OpenAI, Perplexity, Apple, Common Crawl, DuckDuckGo) or forward-confirmed reverse DNS
-   (Google, Bing, Apple, Yandex, Baidu, Naver).
+   OpenAI, Perplexity, Apple, Common Crawl, DuckDuckGo, Automattic/WordPress.com) or
+   forward-confirmed reverse DNS (Google, Bing, Apple, Yandex, Baidu, Naver, Shareaholic).
 3. **What is new?** Bot-like User-Agents nobody has catalogued yet go to a review queue.
 
 Your decisions go into one policy file, which compiles to nginx, Apache, Cloudflare WAF and
@@ -141,7 +141,7 @@ Deployment caveats, all verified in the end-to-end tests:
   expressions as Security Analytics filters. Free plans allow one rate limiting rule (10 s period).
   `contains` cannot respect word boundaries, so tokens shorter than 5 characters are left out.
 - nginx and Apache only detect impersonators for bots with published IP ranges. rDNS-only bots
-  (Yandex, Baidu) are verified offline by `botreg analyze`.
+  (Yandex, Baidu, Shareaholic) are verified offline by `botreg analyze`.
 
 `--scope actionable` drops allowed bots that no stricter rule could catch, which gives smaller
 nginx and Apache configs.

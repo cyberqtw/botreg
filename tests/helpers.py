@@ -20,7 +20,8 @@ def fixture_store(path: str = ":memory:") -> Store:
     for v in ip_ranges.load_verifiers(str(FIX / "verifiers.toml")):
         ip_ranges.apply_verifier(store, v)
         for url in v.get("ip_ranges", []):
-            store.replace_ranges(v["group"], url, ip_ranges.parse_prefixes(ranges[url]))
+            body = ranges[url] if isinstance(ranges[url], str) else json.dumps(ranges[url])
+            store.replace_ranges(v["group"], url, ip_ranges.parse_ranges(body))
     for c in ip_ranges.load_cdns(str(FIX / "verifiers.toml")):
         for url in c["ranges"]:
             store.replace_ranges(ip_ranges.CDN_PREFIX + c["group"], url, ip_ranges.parse_plain(ranges[url]))
