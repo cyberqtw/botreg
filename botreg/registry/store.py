@@ -9,7 +9,7 @@ import sqlite3
 from importlib import resources
 from pathlib import Path
 
-from ..util import now_iso, slugify, truncate_ip
+from ..util import norm_ip, now_iso, slugify, truncate_ip
 
 # Values a lower-priority source may overwrite when it only "fills" a field.
 EMPTY = (None, "", "other", "unknown", "none", "ai-crawler")
@@ -325,6 +325,61 @@ class Store:
             sql += " AND subject = ? COLLATE NOCASE"
             args.append(subject)
         return self.db.execute(sql + " ORDER BY day, hits DESC", args).fetchall()
+
+    # -- IP behaviour ----------------------------------------------------
+    def add_behaviour(self, day: str, ip: str, d, cfg) -> tuple[list, list] | None:
+        """Accumulate one address-day of counters (an IPDay) and re-evaluate it with cfg. Returns
+        (signals, verdicts), or None when the counters are not worth storing."""
+        row = self.db.execute("SELECT * FROM ip_behaviour WHERE day = ? AND ip = ?", (day, ip)).fetchone()
+        if row is None and not cfg.keep(d.hits, d.probe, d.login, d.notfound):
+            return None
+        hits, probe, login, nf, uas = d.hits, d.probe, d.login, d.notfound, len(d.uas)
+        paths = list(d.paths)
+        if row is not None:
+            hits += row["hits"]
+            probe += row["probe"]
+            login += row["login"]
+            nf += row["notfound"]
+            uas = max(uas, row["uas"])
+            paths = list(dict.fromkeys(json.loads(row["paths"]) + paths))[:SAMPLE_PATHS]
+        sig, verdicts = cfg.evaluate(hits, probe, login, nf, uas)
+        self.db.execute(
+            """INSERT OR REPLACE INTO ip_behaviour
+               (day, ip, hits, probe, login, notfound, uas, paths, signals, verdicts, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (day, ip, hits, probe, login, nf, uas, json.dumps(paths, ensure_ascii=False), ",".join(sig),
+             ",".join(verdicts), now_iso()),
+        )
+        return sig, verdicts
+
+    def behaviour(self, since: str | None = None, flagged: bool = True):
+        sql, args = "SELECT * FROM ip_behaviour WHERE 1 = 1", []
+        if since:
+            sql += " AND day >= ? AND day != 'unknown'"
+            args.append(since)
+        if flagged:
+            sql += " AND verdicts != ''"
+        return self.db.execute(sql + " ORDER BY day, hits DESC", args).fetchall()
+
+    def behaviour_window(self, days: int) -> tuple[str | None, dict[str, set]]:
+        """Addresses flagged in the last `days` days that have data, counted back from the newest such
+        day (not from today, so a pause in log delivery does not empty the rules). Addresses now on the
+        ignore list are left out. Returns (first day, {ip: {verdict, ...}})."""
+        last = self.db.execute("SELECT MAX(day) FROM ip_behaviour WHERE day != 'unknown'").fetchone()[0]
+        if last is None or days <= 0:
+            return None, {}
+        since = (dt.date.fromisoformat(last) - dt.timedelta(days=days - 1)).isoformat()
+        nets = [ipaddress.ip_network(r["cidr"]) for r in self.ip_ignores()]
+        out: dict[str, set] = {}
+        for r in self.behaviour(since):
+            n = norm_ip(r["ip"])
+            if n is None:
+                continue
+            a = ipaddress.ip_address(n)
+            if any(a.version == net.version and a in net for net in nets):
+                continue
+            out.setdefault(n, set()).update(r["verdicts"].split(","))
+        return since, out
 
     # -- ingestion bookkeeping ------------------------------------------
     def is_ingested(self, key: str) -> bool:

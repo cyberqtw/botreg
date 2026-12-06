@@ -11,6 +11,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from . import __version__
+from .analyze.behaviour import BehaviourError, load_behaviour
 from .analyze.classifier import Classifier
 from .analyze.run import analyze
 from .policy.compilers import apache, cloudflare, nginx, robots
@@ -105,6 +106,9 @@ def print_report(rep, top: int) -> None:
         for (bot, ip), (n, why) in sorted(rep.impersonators.items(), key=lambda kv: -kv[1][0])[:top]:
             print(f"  {bot:<24}{ip:<40}{n:>7}  {why}")
 
+    if rep.behaviour:
+        print_behaviour(rep.behaviour, top)
+
     unverifiable = [b for b in bots if b.operator_type in ("distributed", "tool")]
     if unverifiable:
         print("\nUnverifiable by design (distributed software or tools): manage per IP")
@@ -123,9 +127,34 @@ def print_report(rep, top: int) -> None:
     print("\nNext: `botreg review` to decide on unknown UAs, then `botreg generate`.")
 
 
+def print_behaviour(rows: list, top: int, title: str = "Browser-UA addresses flagged by behaviour") -> None:
+    n_s = sum("scanner" in r["verdicts"] for r in rows)
+    n_h = sum("heavy" in r["verdicts"] for r in rows)
+    print(f"\n{title} ({n_s} scanner, {n_h} heavy)")
+    print(f"  {'day':<11}{'address':<40}{'hits':>7}{'probe':>6}{'login':>6}{'404':>5}{'UAs':>4}  verdict  sample paths")
+    for r in rows[:top]:
+        nf = f"{100 * r['notfound'] // r['hits']}%" if r["hits"] else "-"
+        uas = f"{r['uas']}+" if r["uas"] > 5 else str(r["uas"])
+        print(f"  {r['day']:<11}{_cut(r['ip'], 39):<40}{r['hits']:>7}{r['probe']:>6}{r['login']:>6}{nf:>5}{uas:>4}  "
+              f"{'+'.join(r['verdicts']):<8} {_cut(', '.join(r['paths']), 70)}")
+    if len(rows) > top:
+        print(f"  ... {len(rows) - top} more (`botreg behaviour` lists them all)")
+
+
+def _behaviour_config(args):
+    try:
+        return load_behaviour(args.behaviour)
+    except (BehaviourError, OSError, ValueError) as e:
+        print(f"behaviour: {e}", file=sys.stderr)
+        return None
+
+
 def cmd_analyze(args, store: Store) -> int:
+    cfg = _behaviour_config(args)
+    if cfg is None:
+        return 2
     rep = analyze(store, args.logs, fmt=args.format, use_dns=not args.no_dns, force=args.force,
-                  truncate=args.truncate_ips, rdns_top=args.rdns_top, dns_timeout=args.dns_timeout)
+                  truncate=args.truncate_ips, rdns_top=args.rdns_top, dns_timeout=args.dns_timeout, behaviour=cfg)
     if args.json:
         json.dump(rep.to_dict(args.top), sys.stdout, indent=2, ensure_ascii=False)
         print()
@@ -226,13 +255,17 @@ def cmd_generate(args, store: Store) -> int:
         print(f"policy: {e}", file=sys.stderr)
         return 2
     enforce = args.enforce or policy.mode == "enforce"
+    cfg = _behaviour_config(args)
+    if cfg is None:
+        return 2
     if not store.db.execute("SELECT 1 FROM bots LIMIT 1").fetchone():
         print("registry is empty; run `botreg sync` first", file=sys.stderr)
         return 1
     outdir = Path(args.out)
     outdir.mkdir(parents=True, exist_ok=True)
     for target in args.target:
-        for fname, content in COMPILERS[target].compile(store, policy, enforce=enforce, scope=args.scope).items():
+        kw = {"behaviour": cfg} if target in ("nginx", "apache") else {}
+        for fname, content in COMPILERS[target].compile(store, policy, enforce=enforce, scope=args.scope, **kw).items():
             (outdir / fname).write_text(content)
             print(f"{target}: wrote {outdir / fname} ({'enforce' if enforce else 'observe'})")
     return 0
@@ -328,6 +361,27 @@ def cmd_ignore_ip(args, store: Store) -> int:
     return rc
 
 
+def cmd_behaviour(args, store: Store) -> int:
+    from .analyze.run import behaviour_row
+    since, flagged = store.behaviour_window(args.days)
+    if since is None:
+        print("no behaviour recorded yet; run `botreg analyze` first")
+        return 0
+    rows = [behaviour_row(r) for r in store.behaviour(since) if r["ip"] in flagged or args.all]
+    if args.verdict:
+        rows = [r for r in rows if args.verdict in r["verdicts"]]
+    if args.json:
+        json.dump({"since": since, "rows": rows}, sys.stdout, indent=2, ensure_ascii=False)
+        print()
+        return 0
+    rows.sort(key=lambda r: (r["day"], r["probe"] + r["login"], r["hits"]), reverse=True)
+    ips = {r["ip"] for r in rows}
+    print_behaviour(rows, args.top, f"Flagged address-days since {since}, {len(ips)} addresses")
+    if not args.all and len(ips) < len({r["ip"] for r in store.behaviour(since)}):
+        print("  (addresses now on the ignore list are not shown; --all shows them)")
+    return 0
+
+
 def cmd_sources(args, store: Store) -> int:
     for s in store.sources():
         print(f"{s['name']:<22}{s['status'] or '-':<14}{s['items'] or 0:>7}  {s['fetched_at']}  {s['license']}")
@@ -358,6 +412,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--force", action="store_true", help="re-analyse files already ingested")
     p.add_argument("--top", type=int, default=20)
     p.add_argument("--json", action="store_true")
+    p.add_argument("--behaviour", metavar="FILE", help="behaviour.toml with paths and thresholds (default: built in)")
     p.set_defaults(fn=cmd_analyze)
 
     p = sub.add_parser("review", help="decide on unknown UAs")
@@ -378,6 +433,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--scope", choices=["all", "actionable"], default="all",
                    help="actionable: only bots a rule acts on (smaller nginx/apache configs)")
     p.add_argument("-o", "--out", default="botreg-out")
+    p.add_argument("--behaviour", metavar="FILE", help="behaviour.toml (default: built in); same file as analyze")
     p.set_defaults(fn=cmd_generate)
 
     p = sub.add_parser("init", help="write an example policy.toml")
@@ -407,6 +463,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("cidr", nargs="*", help="addresses or networks, e.g. 203.0.113.7 or 2001:db8::/48")
     p.add_argument("--note", help="why (stored with the entry)")
     p.set_defaults(fn=cmd_ignore_ip)
+
+    p = sub.add_parser("behaviour", help="addresses flagged by behaviour (what generate will use)")
+    p.add_argument("--days", type=int, default=7, help="window, counted back from the newest day with data")
+    p.add_argument("--verdict", choices=["scanner", "heavy"])
+    p.add_argument("--all", action="store_true", help="also addresses now on the ignore list")
+    p.add_argument("--top", type=int, default=50)
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=cmd_behaviour)
 
     p = sub.add_parser("sources", help="list data sources, freshness and licences")
     p.set_defaults(fn=cmd_sources)

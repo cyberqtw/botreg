@@ -4,12 +4,21 @@ Needs mod_setenvif, mod_log_config and mod_authz_core. SetEnvIf lines are evalua
 the last match wins, so rules are emitted from least to most specific. Apache has no core rate
 limiter: "ratelimit" and "challenge" are labelled and logged only (feed botreg.log to fail2ban,
 mod_qos or mod_evasive if you need limiting).
+
+Steps after the User-Agent claim read botreg's own variables with SetEnvIfExpr reqenv(), never with
+`SetEnvIf <name>`: for a name that is not a special keyword, SetEnvIf looks at request headers first,
+so a client could send a header called botreg_bot_action and choose its own action.
+
+IP behaviour (addresses `botreg analyze` flagged while they sent a browser UA): scanner addresses
+are denied on sensitive paths only; heavy addresses are labelled and logged. The path test sits in
+an <If> section because server-level SetEnvIf runs before Apache decodes the path (/%2Eenv).
 """
 from __future__ import annotations
 
 from ...analyze.classifier import UNKNOWN_BOT_REGEX
 from ...registry.store import literal_regex
-from ..rules import build_rules, header
+from ...analyze.behaviour import load_behaviour
+from ..rules import behaviour_rules, build_rules, header
 
 APACHE_ACTION = {"allow": "allow", "ratelimit": "ratelimit", "challenge": "ratelimit", "block": "block"}
 CIDRS_PER_LINE = 40
@@ -33,8 +42,25 @@ def _claim(directive: str, regex: str, slug: str, action: str, vgroup: str | Non
     return f"{directive} User-Agent {quote(regex)} botreg_claim={slug} {vg} botreg_bot_action={action}"
 
 
-def compile(store, policy, enforce: bool = False, scope: str = "all") -> dict[str, str]:
+def sensitive_regex(patterns: list[str]) -> str:
+    """One case-insensitive ap_expr regex. The m#...# delimiter avoids escaping the slashes."""
+    for p in patterns:
+        if "#" in p or '"' in p:
+            raise ValueError(f"behaviour path pattern {p!r}: '#' and '\"' are not supported in Apache rules")
+    return "m#" + "|".join(f"(?:{p})" for p in patterns) + "#i" if patterns else "m#(?!)#"
+
+
+def _ip_lines(cidrs: list[str], assign: str) -> list[str]:
+    out = []
+    for i in range(0, len(cidrs), CIDRS_PER_LINE):
+        expr = " || ".join(f"-R '{c}'" for c in cidrs[i:i + CIDRS_PER_LINE])
+        out.append(f'SetEnvIfExpr "{expr}" {assign}')
+    return out
+
+
+def compile(store, policy, enforce: bool = False, scope: str = "all", behaviour=None) -> dict[str, str]:
     rules = build_rules(store, policy, scope)
+    beh = behaviour_rules(store, policy, behaviour or load_behaviour())
     out = [f"# {h}" for h in header("apache", policy, enforce, store)]
     out += ["# Include in the server config or inside a <VirtualHost>.",
             "# Behind a proxy or CDN, configure mod_remoteip first so -R tests the real client.", ""]
@@ -54,16 +80,10 @@ def compile(store, policy, enforce: bool = False, scope: str = "all") -> dict[st
     if used:
         out.append("# 2. Which operator's published ranges contain the client address")
         for grp in used:
-            cidrs = [row["cidr"] for row in store.ip_ranges(grp)]
-            for i in range(0, len(cidrs), CIDRS_PER_LINE):
-                expr = " || ".join(f"-R '{c}'" for c in cidrs[i:i + CIDRS_PER_LINE])
-                out.append(f'SetEnvIfExpr "{expr}" botreg_ipgroup={grp}')
+            out += _ip_lines([row["cidr"] for row in store.ip_ranges(grp)], f"botreg_ipgroup={grp}")
         for grp in sorted(g for g in store.groups_with_ranges() if g.startswith("cdn:")):
-            cidrs = [row["cidr"] for row in store.ip_ranges(grp)]
             out.append("# CDN edges: if these reach Apache, mod_remoteip is missing; never call them impersonators")
-            for i in range(0, len(cidrs), CIDRS_PER_LINE):
-                expr = " || ".join(f"-R '{c}'" for c in cidrs[i:i + CIDRS_PER_LINE])
-                out.append(f'SetEnvIfExpr "{expr}" botreg_ipgroup=cdn')
+            out += _ip_lines([row["cidr"] for row in store.ip_ranges(grp)], "botreg_ipgroup=cdn")
         out.append("")
         out += [
             "# 3. Verdict for claims that can be verified by IP",
@@ -74,20 +94,40 @@ def compile(store, policy, enforce: bool = False, scope: str = "all") -> dict[st
             "",
         ]
 
+    out.append("# 4. Final action")
+    for a in ("allow", "ratelimit", "block"):
+        out.append(f"SetEnvIfExpr \"reqenv('botreg_bot_action') == '{a}'\" botreg_action={a}")
+    out.append(f"SetEnvIfExpr \"reqenv('botreg_verdict') == 'impersonator'\" "
+               f"botreg_action={APACHE_ACTION[policy.impersonator]}")
+    out.append("")
+
+    out.append(f"# 5. {beh.comment()}")
+    out += _ip_lines(beh.cidrs("s"), "botreg_ipflag=s")
+    out += _ip_lines(beh.cidrs("h"), "botreg_ipflag=h")
+    out += _ip_lines(beh.cidrs("sh"), "botreg_ipflag=sh")
     out += [
-        "# 4. Final action",
-        'SetEnvIf botreg_bot_action "^(.+)$" botreg_action=$1',
-        f'SetEnvIf botreg_verdict "^impersonator$" botreg_action={APACHE_ACTION[policy.impersonator]}',
-        "",
-        "# 5. Separate log of every claimed or unknown bot request",
+        "SetEnvIfExpr \"reqenv('botreg_ipflag') =~ /h/\" botreg_behav=heavy",
+        "SetEnvIfExpr \"reqenv('botreg_ipflag') =~ /s/ && reqenv('botreg_behav') == ''\" botreg_behav=scanner",
+        "# Sensitive paths of scanner addresses: tested on the decoded path, relabelled for the log",
+        f"<If \"reqenv('botreg_ipflag') =~ /s/ && %{{REQUEST_URI}} =~ {sensitive_regex(beh.sensitive)}\">",
+        "    SetEnvIfExpr \"true\" botreg_behav=sensitive-path",
+    ]
+    if enforce and policy.scanner == "block":
+        out.append("    Require all denied")
+    out += ["</If>", ""]
+
+    out += [
+        "# 6. Separate log of every claimed or unknown bot request and every flagged address",
+        "SetEnvIfExpr \"reqenv('botreg_claim') != '' || reqenv('botreg_behav') != ''\" botreg_log=1",
         'LogFormat "%a %t \\"%r\\" %>s \\"%{User-Agent}i\\" claim=%{botreg_claim}e '
-        'verdict=%{botreg_verdict}e action=%{botreg_action}e" botreg',
-        f'CustomLog "{policy.apache_log}" botreg env=botreg_claim',
+        'verdict=%{botreg_verdict}e action=%{botreg_action}e behav=%{botreg_behav}e" botreg',
+        f'CustomLog "{policy.apache_log}" botreg env=botreg_log',
     ]
     if enforce:
-        out += ["", "# 6. Enforcement", "<If \"reqenv('botreg_action') == 'block'\">",
-                "    Require all denied", "</If>"]
+        out += ["", "# 7. Enforcement (scanner addresses on sensitive paths: see 5)",
+                "<If \"reqenv('botreg_action') == 'block'\">", "    Require all denied", "</If>"]
     else:
-        out += ["", "# observe mode: nothing is denied. Regenerate with --enforce to deny 'block'."]
+        out += ["", "# observe mode: nothing is denied. Regenerate with --enforce to deny 'block' and scanner "
+                "addresses on sensitive paths."]
     out.append("")
     return {"botreg-apache.conf": "\n".join(out)}

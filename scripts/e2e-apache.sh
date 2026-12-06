@@ -40,16 +40,16 @@ docker ps -q -f name="$NAME" | grep -q . || { docker logs "$NAME" 2>&1 | tail -5
 docker exec "$NAME" httpd -t 2>&1 | tail -1
 
 fail=0
-req() { curl -s -o /dev/null -w '%{http_code}' -H "X-Forwarded-For: $1" -A "$2" "http://127.0.0.1:$PORT/"; }
-expect() {
-  local got; got=$(req "$3" "$4")
+req() { curl -s -o /dev/null -w '%{http_code}' -H "X-Forwarded-For: $1" -A "$2" ${4:+-H "$4"} "http://127.0.0.1:$PORT/${3:-}"; }
+expect() { # expect LABEL WANT IP UA [PATH] [HEADER]
+  local got; got=$(req "$3" "$4" "${5:-}" "${6:-}")
   if [ "$got" = "$2" ]; then echo "ok   $1 -> $got"; else echo "FAIL $1 -> $got (want $2)"; fail=1; fi
 }
 GOOG='Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'
 GPT='Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)'
 CHROME='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 YACY='yacybot (/global; amd64 Linux 6.8.0; java 21; Asia/en) http://yacy.net/bot.html'
-if [ "$MODE" = enforce ]; then BLOCK=403; else BLOCK=200; fi
+if [ "$MODE" = enforce ]; then BLOCK=403; DENY=403; else BLOCK=200; DENY=404; fi
 
 expect "real Googlebot (Google range)"    200    66.249.64.1     "$GOOG"
 expect "Googlebot via CDN edge (no realip)"  200 104.23.96.16 "$GOOG"
@@ -58,10 +58,25 @@ expect "GPTBot from OpenAI (ai-training)" $BLOCK 104.208.184.193 "$GPT"
 expect "scanner UA"                       $BLOCK 192.0.2.5       "Mozilla/5.0 (compatible; acunetix)"
 expect "Chrome"                           200    198.51.100.50   "$CHROME"
 expect "yacybot (ratelimit: log only)"    200    192.0.2.10      "$YACY"
+expect "scanner UA with spoofed botreg_bot_action header" $BLOCK 192.0.2.5 "Mozilla/5.0 (compatible; acunetix)" "" "botreg_bot_action: allow"
+expect "fake Googlebot with spoofed botreg_verdict header" $BLOCK 203.0.113.50 "$GOOG" "" "botreg_verdict: verified"
+
+# IP behaviour: scanner addresses are denied on sensitive paths only (missing files answer 404)
+expect "scanner address, normal page"     200    192.0.2.66      "$CHROME" ""
+expect "scanner address, /.env"           $DENY  192.0.2.66      "$CHROME" ".env"
+expect "scanner address, //.git/config"   $DENY  192.0.2.66      "$CHROME" "/.git/config"
+expect "scanner address, /%2Eenv"         $DENY  192.0.2.66      "$CHROME" "%2Eenv"
+expect "scanner address (IPv6), /.env"    $DENY  2001:db8::66    "$CHROME" ".env"
+expect "guessing address, /wp-login.php"  $DENY  192.0.2.68      "$CHROME" "wp-login.php"
+expect "other address, /wp-login.php"     404    198.51.100.50   "$CHROME" "wp-login.php"
+expect "other address, /.env"             404    198.51.100.50   "$CHROME" ".env"
+expect "flag outside the window, /.env"   404    192.0.2.69      "$CHROME" ".env"
+expect "heavy address (log only)"         200    192.0.2.67      "$CHROME" ""
 
 echo "--- botreg.log"
 docker exec "$NAME" cut -c1-220 /usr/local/apache2/logs/botreg.log
-for want in "verdict=verified action=allow" "verdict=impersonator action=block" "claim=yacybot.*action=ratelimit"; do
+for want in "verdict=verified action=allow" "verdict=impersonator action=block" "claim=yacybot.*action=ratelimit" \
+            "GET /.env .*behav=sensitive-path" "GET / .*behav=scanner" "behav=heavy"; do
   docker exec "$NAME" grep -q "$want" /usr/local/apache2/logs/botreg.log \
     && echo "ok   log has: $want" || { echo "FAIL log missing: $want"; fail=1; }
 done

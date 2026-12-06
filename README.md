@@ -15,6 +15,9 @@ botreg is not a WAF and not a blocklist. It answers three questions from your ow
    OpenAI, Anthropic, Perplexity, Apple, Common Crawl, DuckDuckGo, Automattic/WordPress.com) or
    forward-confirmed reverse DNS (Google, Bing, Apple, Yandex, Baidu, Naver, Shareaholic).
 3. **What is new?** Bot-like User-Agents nobody has catalogued yet go to a review queue.
+4. **What does an address do?** Scanners that send a normal browser User-Agent claim nothing, so
+   botreg also flags addresses by behaviour: probing for `.env` or `.git`, password guessing,
+   mostly-404 answers, very high volume.
 
 Your decisions go into one policy file, which compiles to nginx, Apache, Cloudflare WAF and
 robots.txt rules. Generated rules start in observe mode, which labels and logs without rejecting.
@@ -50,6 +53,36 @@ The registry records an **operator type** for each bot:
 
 `distributed` and `tool` bots are always `declared`, never `verified` or `impersonator`.
 
+## IP behaviour
+
+For requests whose User-Agent looks like a normal browser, `analyze` counts per address and day:
+
+| signal     | default threshold (per day)                          | verdict |
+|------------|------------------------------------------------------|---------|
+| `probe`    | 2 requests for paths no visitor asks for (`.env`, `.git`, `phpinfo.php`, backup archives, user enumeration ...) | `scanner` |
+| `login`    | 20 requests for `wp-login.php` or `xmlrpc.php`       | `scanner` |
+| `notfound` | at least 20 requests and half of them 404            | `scanner` only together with another signal |
+| `many-uas` | 5 different browser UAs                              | supporting signal only (mobile carriers share addresses) |
+| `heavy`    | 1000 requests                                        | `heavy` |
+
+The report lists flagged addresses under "Browser-UA addresses flagged by behaviour", and
+`botreg behaviour` lists what `generate` will use. The defaults come from 14 days of logs of three
+WordPress sites (1.8 million requests). Paths and thresholds live in
+[`botreg/data/behaviour.toml`](botreg/data/behaviour.toml): copy it and pass `--behaviour FILE` to
+both `analyze` and `generate`.
+
+Generated rules use the addresses flagged in the last 7 days that have data
+(`[behaviour] window_days`), because residential addresses change hands. They never block a whole
+address:
+
+- `scanner` addresses are denied on the sensitive paths only (`behaviour.scanner = "block"`).
+  A real visitor who inherits the address can still read the site.
+- `heavy` addresses get their own generous rate limit, 2 r/s with a burst of 100
+  (`behaviour.heavy = "ratelimit"`). Apache has no core limiter and only logs them.
+
+As with every rule, nothing is rejected until you generate with `--enforce`. Addresses you put on
+the ignore list are left out.
+
 ## Install
 
 Python 3.11+, no dependencies.
@@ -71,11 +104,11 @@ botreg generate --policy policy.toml -o out/ --enforce
 ```
 
 Other commands: `botreg show NAME`, `botreg check --ua ... --ip ...`, `botreg stats --days 30`,
-`botreg sources`, `botreg review --list` / `--mark ID --as bot|human|ignore`.
+`botreg behaviour --days 7`, `botreg sources`, `botreg review --list` / `--mark ID --as bot|human|ignore`.
 
 Your own uptime monitors and office networks can dwarf real traffic. Put them on the ignore list
-and `analyze` leaves them out of every count and of the review queue (history already recorded is
-not changed; generated server rules are not affected):
+and `analyze` leaves them out of every count, the review queue and the IP behaviour rules (history
+already recorded is not changed):
 
 ```sh
 botreg ignore-ip add 203.0.113.7 2001:db8:10::/48 --note "uptime monitor"
@@ -126,6 +159,13 @@ yacybot = "ratelimit"
 [ratelimit]
 rate  = "30r/m"
 burst = 20
+
+[behaviour]
+window_days = 7
+scanner     = "block"      # sensitive paths only; "allow" logs only
+heavy       = "ratelimit"  # "allow" logs only
+heavy_rate  = "2r/s"
+heavy_burst = 100
 ```
 
 Actions are `allow`, `ratelimit`, `challenge` and `block`. Precedence is a `[bots]` entry, then a
@@ -135,8 +175,8 @@ Actions are `allow`, `ratelimit`, `challenge` and `block`. Precedence is a `[bot
 
 | target     | files                                   | notes |
 |------------|-----------------------------------------|-------|
-| nginx      | `botreg-http.conf`, `botreg-server.conf` | Impersonator detection by `geo` on published ranges. Observe mode runs `limit_req` in dry run. `challenge` degrades to rate limiting. |
-| Apache 2.4 | `botreg-apache.conf`                    | `SetEnvIf` / `SetEnvIfExpr -R`. No core rate limiter: `ratelimit` is labelled and logged only (feed `botreg.log` to fail2ban, mod_qos or mod_evasive). |
+| nginx      | `botreg-http.conf`, `botreg-server.conf` | Impersonator detection by `geo` on published ranges. Observe mode runs `limit_req` in dry run. `challenge` degrades to rate limiting. IP behaviour rules included. |
+| Apache 2.4 | `botreg-apache.conf`                    | `SetEnvIf` / `SetEnvIfExpr -R`. No core rate limiter: `ratelimit` is labelled and logged only (feed `botreg.log` to fail2ban, mod_qos or mod_evasive). IP behaviour rules included; `heavy` is logged only. |
 | Cloudflare | `botreg-cloudflare.json`                | Rulesets API JSON for custom rules plus one rate limiting rule. Uses `cf.client.bot` and `cf.verified_bot_category`. Impersonator rule needs Radar data. |
 | robots.txt | `robots-botreg.txt`                     | Blocked AI-category bots only. A request, not enforcement. Kept apart from the server rules. |
 
@@ -147,8 +187,9 @@ Deployment caveats, all verified in the end-to-end tests:
   apply to locations that end with `return`, because `return` finishes the request before the
   preaccess phase. Behind a proxy or CDN, set up `realip` first.
 - **Apache**: behind a proxy or CDN, set up `mod_remoteip` first. `-R` tests the address that
-  module provides.
-- **Cloudflare**: the `log` action used in observe mode is Enterprise-only. On other plans, use the
+  module provides. Rules generated before 0.2.0 could be bypassed with a request header named
+  like one of botreg's variables; regenerate them.
+- **Cloudflare**: IP behaviour rules are not generated for this target. The `log` action used in observe mode is Enterprise-only. On other plans, use the
   expressions as Security Analytics filters. Free plans allow one rate limiting rule (10 s period).
   `contains` cannot respect word boundaries, so tokens shorter than 5 characters are left out.
 - nginx and Apache only detect impersonators for bots with published IP ranges. rDNS-only bots
@@ -174,13 +215,14 @@ token, botreg works with the MIT sources only.
 Access logs contain IP addresses, which are personal data in many jurisdictions. botreg keeps
 everything in a local SQLite file and sends nothing anywhere, apart from DNS lookups for
 verification. `--truncate-ips` stores /24 and /48 prefixes instead of full addresses in the review
-queue. The PTR cache (7 days) holds full addresses. Never commit real logs; the test fixtures use
+queue. The PTR cache (7 days) and the IP behaviour table hold full addresses (the rules need
+them). Never commit real logs; the test fixtures use
 documentation ranges (RFC 5737, RFC 3849) and public crawler addresses only.
 
 ## Limits
 
-- Scrapers that use real browser User-Agents behind residential proxies are out of scope for
-  UA-based tools. Behavioural signals are a later phase.
+- Scrapers that use real browser User-Agents behind residential proxies and spread requests thin
+  (one or two per address) are out of reach of per-address signals.
 - Web Bot Auth signatures live in request headers that access logs do not record. Bots that use it
   are recorded as `declared`.
 - botreg never fetches URLs found inside User-Agents. They are attacker-controlled, and fetching

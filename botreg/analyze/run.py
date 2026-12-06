@@ -1,12 +1,14 @@
 """`botreg analyze`: aggregate access logs, classify, record history and fill the review queue."""
 from __future__ import annotations
 
+import json
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
 from ..logs.parsers import ingest_key, iter_hits
 from ..util import truncate_ip
 from ..verify.fcrdns import DnsInconclusive
+from .behaviour import BehaviourConfig, Tracker, load_behaviour
 from .classifier import Classifier
 
 MAX_IPS_PER_UA = 20000
@@ -49,6 +51,7 @@ class Report:
     cdn_hits: Counter = field(default_factory=Counter)
     cdn_origin_hits: Counter = field(default_factory=Counter)
     ignored_ip_hits: Counter = field(default_factory=Counter)  # ignore-list network -> hits
+    behaviour: list = field(default_factory=list)  # flagged address-days touched by this run
     ua_stats: dict = field(default_factory=dict)
 
     def to_dict(self, top: int = 20) -> dict:
@@ -74,6 +77,7 @@ class Report:
             "cdn_edge_hits": dict(self.cdn_hits),
             "cdn_origin_hits": dict(self.cdn_origin_hits),
             "ignored_ip_hits": dict(self.ignored_ip_hits),
+            "behaviour": self.behaviour[:top] if top else self.behaviour,
         }
 
 
@@ -82,8 +86,10 @@ def _day(hit) -> str:
 
 
 def analyze(store, paths: list[str], fmt: str = "auto", use_dns: bool = True, force: bool = False,
-            truncate: bool = False, rdns_top: int = 30, resolver=None, dns_timeout: float = 3.0) -> Report:
+            truncate: bool = False, rdns_top: int = 30, resolver=None, dns_timeout: float = 3.0,
+            behaviour: BehaviourConfig | None = None) -> Report:
     clf = Classifier(store, use_dns=use_dns, resolver=resolver, dns_timeout=dns_timeout)
+    beh = Tracker(behaviour or load_behaviour())
     rep = Report()
     cells: Counter = Counter()  # (ua, ip or "", day) -> hits; ip kept only for verifiable claims
     ignored: dict = defaultdict(lambda: [0, set()])  # day -> [hits, ips] from ignore-list addresses
@@ -126,8 +132,10 @@ def analyze(store, paths: list[str], fmt: str = "auto", use_dns: bool = True, fo
                     rep.cdn_origin_hits[origin] += 1
                 else:
                     rep.cdn_hits[cdn] += 1
-            claimed = clf.classify_ua(hit.ua).status == "claimed"
-            cells[(hit.ua, hit.ip if claimed else "", _day(hit))] += 1
+            ua_status = clf.classify_ua(hit.ua).status
+            if ua_status == "browser":
+                beh.add(_day(hit), hit.ip, hit.path, hit.status, hit.ua)
+            cells[(hit.ua, hit.ip if ua_status == "claimed" else "", _day(hit))] += 1
         store.mark_ingested(key, path, n)
         rep.files.append((path, f"{n} lines, {bad} unparsed"))
         rep.lines += n
@@ -184,6 +192,13 @@ def analyze(store, paths: list[str], fmt: str = "auto", use_dns: bool = True, fo
     for (day, subject, status), (hits, ips) in traffic.items():
         store.add_traffic(day, subject, status, hits, len(ips))
 
+    for (day, ip), d in beh.days.items():
+        res = store.add_behaviour(day, ip, d, beh.cfg)
+        if res and res[1]:
+            row = store.db.execute("SELECT * FROM ip_behaviour WHERE day = ? AND ip = ?", (day, ip)).fetchone()
+            rep.behaviour.append(behaviour_row(row))
+    rep.behaviour.sort(key=lambda r: (-("scanner" in r["verdicts"]), -(r["probe"] + r["login"]), -r["hits"]))
+
     for i, (ua, hits) in enumerate(rep.unknown.most_common()):
         st = stats[ua]
         res = store.queue_unknown(ua, hits, st.ips, st.paths, st.first, st.last, truncate=truncate)
@@ -200,3 +215,9 @@ def analyze(store, paths: list[str], fmt: str = "auto", use_dns: bool = True, fo
             store.set_queue_rdns(item["id"], ptrs)
     store.commit()
     return rep
+
+
+def behaviour_row(row) -> dict:
+    return {"day": row["day"], "ip": row["ip"], "hits": row["hits"], "probe": row["probe"], "login": row["login"],
+            "notfound": row["notfound"], "uas": row["uas"], "signals": row["signals"].split(","),
+            "verdicts": row["verdicts"].split(","), "paths": json.loads(row["paths"])}

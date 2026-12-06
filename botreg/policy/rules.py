@@ -111,3 +111,32 @@ def header(target: str, policy, enforce: bool, store) -> list[str]:
         f"data sources: {srcs}",
         "Do not edit by hand; change the policy and regenerate.",
     ]
+
+
+@dataclass
+class BehaviourRules:
+    since: str | None
+    window_days: int
+    flags: dict  # ip -> "s" (scanner), "h" (heavy) or "sh"
+    sensitive: list  # case-insensitive path regexes closed to scanner addresses
+
+    def comment(self) -> str:
+        if not self.flags:
+            return f"IP behaviour: no flagged addresses in the last {self.window_days} days with data"
+        n_s = sum("s" in f for f in self.flags.values())
+        n_h = sum("h" in f for f in self.flags.values())
+        return (f"IP behaviour: {n_s} scanner and {n_h} heavy addresses flagged by `botreg analyze` "
+                f"from {self.since} ({self.window_days}-day window)")
+
+    def cidrs(self, flag: str) -> list[str]:
+        return [ip for ip, f in self.flags.items() if f == flag]
+
+
+def behaviour_rules(store, policy, cfg) -> BehaviourRules:
+    since, flagged = store.behaviour_window(policy.window_days)
+    flags = {}
+    for ip in sorted(flagged, key=lambda a: (":" in a, a)):
+        f = ("s" if "scanner" in flagged[ip] else "") + ("h" if "heavy" in flagged[ip] else "")
+        if f:
+            flags[ip] = f
+    return BehaviourRules(since, policy.window_days, flags, cfg.sensitive)

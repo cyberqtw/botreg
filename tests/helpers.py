@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from botreg.analyze.behaviour import IPDay, load_behaviour
 from botreg.policy.policy import default_policy
 from botreg.registry.store import Store
 from botreg.sources import ai_robots_txt, crawler_user_agents, ip_ranges
@@ -27,8 +28,25 @@ def fixture_store(path: str = ":memory:") -> Store:
             store.replace_ranges(ip_ranges.CDN_PREFIX + c["group"], url, ip_ranges.parse_plain(ranges[url]))
     ip_ranges.apply_cdn_origins(store, ip_ranges.load_cdns(str(FIX / "verifiers.toml")))
     store.record_source("fixtures", "tests/fixtures", "test data", "ok", 0, None)
+    add_fixture_behaviour(store)
     store.commit()
     return store
+
+
+def add_fixture_behaviour(store: Store) -> None:
+    """Flagged addresses for the compilers and the end-to-end runs."""
+    cfg = load_behaviour()
+    rows = [  # day, ip, hits, probe, login, notfound
+        ("2026-11-30", "192.0.2.66", 40, 12, 0, 38),      # scanner
+        ("2026-11-30", "2001:db8::66", 9, 3, 0, 9),       # scanner (IPv6)
+        ("2026-11-29", "192.0.2.67", 1500, 0, 0, 3),      # heavy
+        ("2026-11-29", "192.0.2.68", 2400, 0, 300, 10),   # scanner and heavy (password guessing)
+        ("2026-11-20", "192.0.2.69", 50, 20, 0, 50),      # scanner, but outside the 7-day window
+        ("2026-11-30", "198.51.100.70", 30, 1, 0, 2),     # stored, below every threshold
+    ]
+    for day, ip, hits, probe, login, nf in rows:
+        store.add_behaviour(day, ip, IPDay(hits, probe, login, nf, {"Mozilla/5.0 test"}, ["/.env"] if probe else []),
+                            cfg)
 
 
 def policy():

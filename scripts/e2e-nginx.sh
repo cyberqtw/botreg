@@ -34,8 +34,8 @@ docker exec "$NAME" nginx -t 2>&1 | tail -1
 
 fail=0
 req() { curl -s -o /dev/null -w '%{http_code}' -H "X-Forwarded-For: $1" -A "$2" "http://127.0.0.1:$PORT/${3:-}"; }
-expect() { # expect LABEL WANT IP UA
-  local got; got=$(req "$3" "$4")
+expect() { # expect LABEL WANT IP UA [PATH]
+  local got; got=$(req "$3" "$4" "${5:-}")
   if [ "$got" = "$2" ]; then echo "ok   $1 -> $got"; else echo "FAIL $1 -> $got (want $2)"; fail=1; fi
 }
 GOOG='Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'
@@ -53,6 +53,25 @@ expect "scanner UA"                         $BLOCK   192.0.2.5      "Mozilla/5.0
 expect "Chrome"                             200      198.51.100.50  "$CHROME"
 expect "CUBOT phone (not a bot)"            200      198.51.100.51  "$CUBOT"
 
+# IP behaviour: scanner addresses are denied on sensitive paths only
+expect "scanner address, normal page"       200      192.0.2.66     "$CHROME" ""
+expect "scanner address, /.env"             $BLOCK   192.0.2.66     "$CHROME" ".env"
+expect "scanner address, //.git/config"     $BLOCK   192.0.2.66     "$CHROME" "/.git/config"
+expect "scanner address, /%2Eenv"           $BLOCK   192.0.2.66     "$CHROME" "%2Eenv"
+expect "scanner address (IPv6), /.env"      $BLOCK   2001:db8::66   "$CHROME" ".env"
+expect "guessing address, /wp-login.php"    $BLOCK   192.0.2.68     "$CHROME" "wp-login.php"
+expect "other address, /wp-login.php"       200      198.51.100.50  "$CHROME" "wp-login.php"
+expect "other address, /.env"               200      198.51.100.50  "$CHROME" ".env"
+expect "flag outside the window, /.env"     200      192.0.2.69     "$CHROME" ".env"
+
+codes=""; for _ in $(seq 150); do codes+="$(req 192.0.2.67 "$CHROME") "; done
+n429=$( (grep -o 429 <<<"$codes" || true) | wc -l)
+if [ "$MODE" = enforce ]; then
+  [ "$n429" -gt 0 ] && echo "ok   heavy address 150 req -> $n429 x 429" || { echo "FAIL heavy address never limited"; fail=1; }
+else
+  [ "$n429" -eq 0 ] && echo "ok   heavy address 150 req -> none rejected (dry run)" || { echo "FAIL dry run rejected heavy"; fail=1; }
+fi
+
 codes=""; for _ in $(seq 30); do codes+="$(req 192.0.2.10 "$YACY") "; done
 n429=$( (grep -o 429 <<<"$codes" || true) | wc -l)
 if [ "$MODE" = enforce ]; then
@@ -69,4 +88,8 @@ if [ "$MODE" = observe ]; then
   docker exec "$NAME" grep -q 'limit=REJECTED_DRY_RUN' /var/log/nginx/botreg.log \
     && echo "ok   dry-run rejections logged" || { echo "FAIL no dry-run entries"; fail=1; }
 fi
+for want in "GET /.env .*behav=sensitive-path" "GET / .*behav=scanner" "behav=heavy"; do
+  docker exec "$NAME" grep -q "$want" /var/log/nginx/botreg.log \
+    && echo "ok   log has: $want" || { echo "FAIL log missing: $want"; fail=1; }
+done
 exit $fail

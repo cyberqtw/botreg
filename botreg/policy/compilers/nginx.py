@@ -6,13 +6,19 @@ Request flow:
   $remote_addr     --geo--> $botreg_ipgroup (which operator's ranges contain the client)
   vgroup:ipgroup   --map--> $botreg_verdict (verified | impersonator | "")
   verdict:action   --map--> $botreg_action (allow | ratelimit | block)
+IP behaviour (addresses `botreg analyze` flagged while they sent a browser UA):
+  $remote_addr     --geo--> $botreg_ipflag ("s" scanner, "h" heavy, "sh")
+  $uri             --map--> $botreg_sensitive (probe and login paths)
+  flag:sensitive   --map--> $botreg_behav (sensitive-path | heavy | scanner)
+Scanner addresses are denied on sensitive paths only; heavy addresses get their own rate limit.
 Observe mode logs to a separate file and runs limit_req in dry-run; enforce returns 403 / 429.
 """
 from __future__ import annotations
 
 from ...analyze.classifier import UNKNOWN_BOT_REGEX
 from ...registry.store import literal_regex
-from ..rules import build_rules, header
+from ...analyze.behaviour import load_behaviour
+from ..rules import behaviour_rules, build_rules, header
 
 NGINX_ACTION = {"allow": "allow", "ratelimit": "ratelimit", "challenge": "ratelimit", "block": "block"}
 
@@ -35,8 +41,9 @@ def regex_key(pattern: str, kind: str) -> str:
     return quote(("~*" + literal_regex(pattern)) if kind == "literal" else ("~" + pattern))
 
 
-def compile(store, policy, enforce: bool = False, scope: str = "all") -> dict[str, str]:
+def compile(store, policy, enforce: bool = False, scope: str = "all", behaviour=None) -> dict[str, str]:
     rules = build_rules(store, policy, scope)
+    beh = behaviour_rules(store, policy, behaviour or load_behaviour())
     rate, unit = policy.rate_parts()
     head = "\n".join(f"# {h}" for h in header("nginx", policy, enforce, store))
 
@@ -102,13 +109,41 @@ def compile(store, policy, enforce: bool = False, scope: str = "all") -> dict[st
         '    default "";',
         "    ratelimit $binary_remote_addr;",
         "}\n",
-        "map $botreg_claim $botreg_log {",
+    ]
+
+    h.append(f"# {beh.comment()}")
+    h.append("geo $botreg_ipflag {")
+    h.append('    default "";')
+    for ip, f in beh.flags.items():
+        h.append(f"    {ip} {f};")
+    h.append("}\n")
+    h.append("map $uri $botreg_sensitive {")
+    h.append("    default 0;")
+    for pat in beh.sensitive:
+        h.append(f"    {quote('~*' + pat)} 1;")
+    h.append("}\n")
+    h += [
+        'map "$botreg_ipflag:$botreg_sensitive" $botreg_behav {',
+        '    default "";',
+        '    "~^sh?:1$" sensitive-path;',
+        '    "~h" heavy;',
+        '    "~^s" scanner;',
+        "}\n",
+    ]
+    if policy.heavy == "ratelimit":
+        hrate, hunit = policy.rate_parts(policy.heavy_rate)
+        h += ["map $botreg_behav $botreg_heavy_key {", '    default "";', "    heavy $binary_remote_addr;", "}\n",
+              f"limit_req_zone $botreg_heavy_key zone=botreg_heavy:10m rate={hrate}r/{hunit};"]
+
+    h += [
+        'map "$botreg_claim$botreg_behav" $botreg_log {',
         "    default 1;",
         '    "" 0;',
         "}\n",
         f"limit_req_zone $botreg_limit_key zone=botreg:10m rate={rate}r/{unit};",
         "log_format botreg '$remote_addr [$time_local] \"$request\" $status \"$http_user_agent\" '",
-        "                  'claim=$botreg_claim verdict=$botreg_verdict action=$botreg_action limit=$limit_req_status';",
+        "                  'claim=$botreg_claim verdict=$botreg_verdict action=$botreg_action '",
+        "                  'behav=$botreg_behav limit=$limit_req_status';",
         "",
     ]
 
@@ -117,8 +152,13 @@ def compile(store, policy, enforce: bool = False, scope: str = "all") -> dict[st
          f"access_log {policy.nginx_log} botreg if=$botreg_log;",
          f"limit_req zone=botreg burst={policy.burst} nodelay;",
          "limit_req_status 429;"]
+    if policy.heavy == "ratelimit":
+        s.append(f"limit_req zone=botreg_heavy burst={policy.heavy_burst} nodelay;")
     if enforce:
         s += ["", "if ($botreg_action = block) {", "    return 403;", "}"]
+        if policy.scanner == "block":
+            s += ["# scanner addresses: sensitive paths only", "if ($botreg_behav = sensitive-path) {",
+                  "    return 403;", "}"]
     else:
         s += ["limit_req_dry_run on;  # observe: count what would be limited, reject nothing"]
     s.append("")

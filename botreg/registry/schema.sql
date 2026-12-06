@@ -107,3 +107,21 @@ CREATE TABLE IF NOT EXISTS ip_ignores (
   note       TEXT,
   updated_at TEXT NOT NULL
 );
+
+-- Per address and day counters for browser-UA traffic (botreg/analyze/behaviour.py).
+-- Only addresses that showed a signal, or came close, are stored.
+CREATE TABLE IF NOT EXISTS ip_behaviour (
+  day        TEXT NOT NULL,
+  ip         TEXT NOT NULL,
+  hits       INTEGER NOT NULL DEFAULT 0,
+  probe      INTEGER NOT NULL DEFAULT 0,
+  login      INTEGER NOT NULL DEFAULT 0,
+  notfound   INTEGER NOT NULL DEFAULT 0,
+  uas        INTEGER NOT NULL DEFAULT 0,
+  paths      TEXT NOT NULL DEFAULT '[]',
+  signals    TEXT NOT NULL DEFAULT '',
+  verdicts   TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (day, ip)
+);
+CREATE INDEX IF NOT EXISTS ip_behaviour_verdicts ON ip_behaviour (verdicts, day);

@@ -46,6 +46,16 @@ yacybot = "ratelimit"
 rate  = "30r/m"   # per client IP, applied to bots whose action is ratelimit
 burst = 20
 
+[behaviour]
+# Addresses that `botreg analyze` flagged by what they did while sending a browser UA (see
+# `botreg behaviour`). Thresholds and paths live in behaviour.toml, not here.
+window_days = 7          # use flags from the last N days with data; residential addresses change hands
+scanner     = "block"    # block: deny scanner addresses on the sensitive paths only, never the whole site
+                         # allow: label and log only
+heavy       = "ratelimit" # ratelimit: limit very busy addresses (nginx; Apache logs only). allow: log only
+heavy_rate  = "2r/s"     # generous on purpose: only floods should notice
+heavy_burst = 100
+
 [robots]
 # robots.txt is a request, not enforcement, and only well-behaved crawlers read it. Bots whose
 # final action is "block", that have a robots token and whose category is listed here are
@@ -78,6 +88,11 @@ class Policy:
                                                              "ai-search", "ai-assistant"])
     nginx_log: str = "/var/log/nginx/botreg.log"
     apache_log: str = "logs/botreg.log"
+    window_days: int = 7
+    scanner: str = "block"
+    heavy: str = "ratelimit"
+    heavy_rate: str = "2r/s"
+    heavy_burst: int = 100
 
     def action_for(self, bot) -> str:
         a = self.bots.get(bot["name"].lower()) or self.bots.get(bot["slug"])
@@ -85,8 +100,8 @@ class Policy:
             return a
         return self.categories.get(bot["category"], self.declared)
 
-    def rate_parts(self) -> tuple[int, str]:
-        m = re.fullmatch(r"(\d+)r/([sm])", self.rate)
+    def rate_parts(self, rate: str | None = None) -> tuple[int, str]:
+        m = re.fullmatch(r"(\d+)r/([sm])", rate or self.rate)
         return int(m.group(1)), m.group(2)
 
 
@@ -115,6 +130,20 @@ def parse_policy(data: dict) -> Policy:
     rb = data.get("robots", {})
     p.robots_extra = list(rb.get("extra_disallow", []))
     p.robots_categories = list(rb.get("categories", p.robots_categories))
+    bh = data.get("behaviour", {})
+    p.window_days = int(bh.get("window_days", p.window_days))
+    if p.window_days < 0:
+        raise PolicyError("behaviour.window_days: expected 0 or more")
+    p.scanner = bh.get("scanner", p.scanner)
+    if p.scanner not in ("block", "allow"):
+        raise PolicyError(f"behaviour.scanner: expected block or allow, got {p.scanner!r}")
+    p.heavy = bh.get("heavy", p.heavy)
+    if p.heavy not in ("ratelimit", "allow"):
+        raise PolicyError(f"behaviour.heavy: expected ratelimit or allow, got {p.heavy!r}")
+    p.heavy_rate = str(bh.get("heavy_rate", p.heavy_rate))
+    if not re.fullmatch(r"[1-9]\d*r/[sm]", p.heavy_rate):
+        raise PolicyError(f"behaviour.heavy_rate: expected like '2r/s', got {p.heavy_rate!r}")
+    p.heavy_burst = int(bh.get("heavy_burst", p.heavy_burst))
     out = data.get("output", {})
     p.nginx_log = out.get("nginx_log", p.nginx_log)
     p.apache_log = out.get("apache_log", p.apache_log)

@@ -1,0 +1,40 @@
+# botreg IP behaviour signals (`botreg analyze`, `botreg generate`).
+#
+# Only requests whose User-Agent looks like a normal browser are counted: bot UAs are already handled
+# by the registry. Counts are per address per day. Paths are matched case-insensitively against the
+# path without the query string, with repeated slashes merged and percent-escapes decoded (what
+# nginx calls $uri). The same patterns are compiled into the nginx and Apache rules, so keep them to
+# syntax that PCRE and Python share.
+#
+# Copy this file, edit it and pass it with --behaviour to both analyze and generate.
+
+[paths]
+# Requested by vulnerability scanners and never by a site's visitors.
+probe = [
+  '/\.(env|git|svn|hg|bzr|aws|ssh|htpasswd|ds_store|vscode|idea)(?![a-z0-9_-])',
+  'wp-config\.php',
+  '/(phpmyadmin|pma|myadmin|adminer)(?![a-z0-9_-])',
+  'phpinfo\.php$',
+  'eval-stdin\.php',
+  '/vendor/phpunit/',
+  '/cgi-bin/',
+  '/wp-json/wp/v2/users(/[0-9]+)?/?$',  # user enumeration; /users/me is the block editor and is left out
+  '\.(sql|bak|old|orig|swp|save)$',
+  '/(backup|backups|bak|db|database|dump|site|www|wwwroot|public_html|web|html)\.(zip|tar|tar\.gz|tgz|rar|7z)$',
+  'wp-admin/(install|setup-config)\.php$',
+  '/(xleet|alfa|wso|c99|r57|shell|cmd)[0-9]*\.php$',
+]
+# Real, but also what password guessing hits. Counted separately with a higher threshold.
+login = [
+  '/wp-login\.php$',
+  '/xmlrpc\.php$',
+]
+
+[thresholds]
+# Defaults come from 14 days of logs of three WordPress sites (1.8 million requests).
+probe_hits     = 2      # probe requests a day: scanner
+login_hits     = 20     # login requests a day: scanner (password guessing). Admins log in a few times.
+notfound_min   = 20     # requests a day before the 404 share counts
+notfound_ratio = 0.5    # share of 404 answers; counts as scanner only together with another signal
+many_uas       = 5      # different browser UAs from one address; supporting signal only (CGNAT)
+daily_hits     = 1000   # requests a day: heavy
