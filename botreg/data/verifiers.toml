@@ -1,0 +1,122 @@
+# botreg verification table (part of botreg, MIT).
+#
+# Each [[verifier]] ties registry bot names to one way of proving identity:
+#   ip_ranges : operator-published JSON lists ({"prefixes":[{"ipv4Prefix":..},{"ipv6Prefix":..}]})
+#   rdns      : forward-confirmed reverse DNS suffixes (PTR must end in one, and resolve back to the IP)
+# A verifier with neither marks its bots as unverifiable by design (distributed software, tools).
+#
+# Only list rDNS suffixes that the operator alone controls. Do NOT add shared cloud suffixes
+# such as googleusercontent.com or amazonaws.com: any customer VM gets those PTR names.
+
+[[verifier]]
+group = "google"
+operator = "Google"
+operator_type = "company"
+bots = [
+  "Googlebot", "Googlebot-Image", "Googlebot-News", "Googlebot-Video", "Storebot-Google",
+  "Google-InspectionTool", "GoogleOther", "GoogleOther-Image", "GoogleOther-Video",
+  "AdsBot-Google", "AdsBot-Google-Mobile", "Mediapartners-Google", "APIs-Google",
+  "FeedFetcher-Google", "Google-Read-Aloud", "Google-Site-Verification", "Google-CloudVertexBot",
+]
+ip_ranges = [
+  "https://developers.google.com/static/crawling/ipranges/common-crawlers.json",
+  "https://developers.google.com/static/crawling/ipranges/special-crawlers.json",
+  "https://developers.google.com/static/crawling/ipranges/user-triggered-fetchers.json",
+  "https://developers.google.com/static/crawling/ipranges/user-triggered-fetchers-google.json",
+]
+rdns = ["googlebot.com", "google.com"]
+
+[[verifier]]
+group = "bing"
+operator = "Microsoft"
+operator_type = "company"
+bots = ["bingbot", "BingPreview", "msnbot", "AdIdxBot", "MicrosoftPreview"]
+ip_ranges = ["https://www.bing.com/toolbox/bingbot.json"]
+rdns = ["search.msn.com"]
+
+[[verifier]]
+group = "openai"
+operator = "OpenAI"
+operator_type = "company"
+bots = ["GPTBot", "OAI-SearchBot", "ChatGPT-User"]
+ip_ranges = [
+  "https://openai.com/gptbot.json",
+  "https://openai.com/searchbot.json",
+  "https://openai.com/chatgpt-user.json",
+]
+
+[[verifier]]
+group = "perplexity"
+operator = "Perplexity"
+operator_type = "company"
+bots = ["PerplexityBot", "Perplexity-User"]
+ip_ranges = [
+  "https://www.perplexity.com/perplexitybot.json",
+  "https://www.perplexity.com/perplexity-user.json",
+]
+
+[[verifier]]
+group = "apple"
+operator = "Apple"
+operator_type = "company"
+bots = ["Applebot"]
+ip_ranges = ["https://search.developer.apple.com/applebot.json"]
+rdns = ["applebot.apple.com"]
+
+[[verifier]]
+group = "commoncrawl"
+operator = "Common Crawl"
+operator_type = "company"
+bots = ["CCBot"]
+ip_ranges = ["https://index.commoncrawl.org/ccbot.json"]
+
+[[verifier]]
+group = "duckduckgo"
+operator = "DuckDuckGo"
+operator_type = "company"
+bots = ["DuckDuckBot"]
+ip_ranges = ["https://duckduckgo.com/duckduckbot.json"]
+
+[[verifier]]
+group = "yandex"
+category = "search-engine"
+operator = "Yandex"
+operator_type = "company"
+bots = ["YandexBot", "YandexImages", "YandexMobileBot", "YandexAccessibilityBot", "YandexRenderResourcesBot"]
+rdns = ["yandex.ru", "yandex.net", "yandex.com"]
+
+[[verifier]]
+group = "baidu"
+category = "search-engine"
+operator = "Baidu"
+operator_type = "company"
+bots = ["Baiduspider"]
+rdns = ["baidu.com", "baidu.jp"]
+
+[[verifier]]
+group = "naver"
+category = "search-engine"
+operator = "Naver"
+operator_type = "company"
+bots = ["Yeti"]
+rdns = ["naver.com"]
+
+# Distributed: YaCy is peer-to-peer search software. Every peer crawls from its own address,
+# so there is no operator, no IP list and no rDNS to check. Identity cannot be verified;
+# manage it per IP (rate limit), never by trusting or blocking "the operator".
+[[verifier]]
+group = "yacy"
+operator = "YaCy peer network (independent nodes)"
+operator_type = "distributed"
+category = "search-engine"
+bots = ["yacybot"]
+note = "Decentralised P2P crawler. No published ranges or rDNS; each node is a different operator."
+
+# CDN edge networks. A request logged with one of these addresses means the log records the proxy,
+# not the client (missing mod_remoteip / realip). Such claims are never judged as impersonators.
+# origin_ranges: addresses inside the edge network that originate requests themselves (Cloudflare
+# Workers subrequests), so mod_remoteip correctly logs them. Reported as a note, not a warning.
+[[cdn]]
+group = "cloudflare"
+ranges = ["https://www.cloudflare.com/ips-v4", "https://www.cloudflare.com/ips-v6"]
+origin_ranges = ["2a06:98c0:3600::/48"]

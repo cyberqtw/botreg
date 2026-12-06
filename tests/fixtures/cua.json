@@ -1,0 +1,132 @@
+[
+ {
+  "pattern": "Googlebot\\/",
+  "url": "http://www.google.com/bot.html",
+  "instances": [
+   "Googlebot/2.1 (+http://www.google.com/bot.html)",
+   "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
+  ],
+  "description": "Google's main web crawling bot for search indexing",
+  "tags": [
+   "search-engine"
+  ]
+ },
+ {
+  "pattern": "AdsBot-Google([^-]|$)",
+  "url": "https://support.google.com/webmasters/answer/1061943?hl=en",
+  "instances": [
+   "AdsBot-Google (+http://www.google.com/adsbot.html)"
+  ],
+  "description": "Google's Ads bot for checking web page ad quality",
+  "tags": [
+   "advertising"
+  ]
+ },
+ {
+  "pattern": "Mediapartners \\(Googlebot\\)",
+  "addition_date": "2017/08/08",
+  "url": "https://support.google.com/webmasters/answer/1061943?hl=en",
+  "instances": [],
+  "description": "Google's Mediapartners bot variant for AdSense and AdMob crawling",
+  "tags": [
+   "advertising"
+  ]
+ },
+ {
+  "pattern": "bingbot",
+  "url": "http://www.bing.com/bingbot.htm",
+  "instances": [
+   "Mozilla/5.0 (Windows Phone 8.1; ARM; Trident/7.0; Touch; rv:11.0; IEMobile/11.0; NOKIA; Lumia 530) like Gecko (compatible; adidxbot/2.0; +http://www.bing.com/bingbot.htm)",
+   "Mozilla/5.0 (compatible; adidxbot/2.0;  http://www.bing.com/bingbot.htm)"
+  ],
+  "description": "Microsoft's web crawling bot for Bing search indexing",
+  "tags": [
+   "search-engine"
+  ]
+ },
+ {
+  "pattern": "[wW]get",
+  "instances": [
+   "WGETbot/1.0 (+http://wget.alanreed.org)",
+   "Wget/1.14 (linux-gnu)"
+  ],
+  "description": "GNU Wget command-line tool for downloading web content",
+  "tags": [
+   "http-library"
+  ]
+ },
+ {
+  "pattern": "python-requests",
+  "addition_date": "2018/05/27",
+  "instances": [
+   "python-requests/2.9.2",
+   "python-requests/2.11.1"
+  ],
+  "description": "Popular Python HTTP library for making web requests",
+  "tags": [
+   "http-library"
+  ]
+ },
+ {
+  "pattern": "yacybot",
+  "instances": [
+   "yacybot (/global; amd64 FreeBSD 10.3-RELEASE; java 1.8.0_77; GMT/en) http://yacy.net/bot.html",
+   "yacybot (/global; amd64 FreeBSD 10.3-RELEASE-p7; java 1.7.0_95; GMT/en) http://yacy.net/bot.html"
+  ],
+  "description": "YaCy decentralized search engine web crawler",
+  "tags": [
+   "search-engine"
+  ]
+ },
+ {
+  "pattern": "^curl",
+  "addition_date": "2019/08/15",
+  "instances": [
+   "curl",
+   "curl/7.29.0"
+  ],
+  "url": "https://curl.haxx.se/",
+  "description": "cURL command-line tool for HTTP requests",
+  "tags": [
+   "http-library"
+  ]
+ },
+ {
+  "pattern": "[cC]laude[bB]ot",
+  "addition_date": "2024/04/19",
+  "instances": [
+   "claudebot",
+   "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; ClaudeBot/1.0; +claudebot@anthropic.com)"
+  ],
+  "url": "https://www.anthropic.com/",
+  "description": "Anthropic Claude web crawler bot",
+  "tags": [
+   "ai-crawler"
+  ]
+ },
+ {
+  "pattern": "[aA]cunetix",
+  "addition_date": "2026/04/07",
+  "url": "https://www.acunetix.com",
+  "instances": [
+   "Mozilla/5.0 (Windows NT 6.1; WOW64) acunetix-product/wvs (Acunetix Web Vulnerability Scanner - Free Edition)",
+   "acunetix-product/wvs"
+  ],
+  "description": "Acunetix web vulnerability scanner bot",
+  "tags": [
+   "scanner"
+  ]
+ },
+ {
+  "pattern": "Code\\/1\\.",
+  "url": "https://github.com/features/copilot",
+  "instances": [
+   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Code/1.115.0 Chrome/142.0.7444.265 Electron/39.8.5 Safari/537.36"
+  ],
+  "addition_date": "2026/04/26",
+  "description": "GitHub Copilot AI coding agent",
+  "tags": [
+   "browser-automation"
+  ]
+ }
+]

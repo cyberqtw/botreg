@@ -1,0 +1,43 @@
+[[verifier]]
+group = "google"
+operator = "Google"
+operator_type = "company"
+bots = ["Googlebot", "AdsBot-Google", "Mediapartners-Google"]
+ip_ranges = ["https://example.test/google.json"]
+rdns = ["googlebot.com", "google.com"]
+
+[[verifier]]
+group = "bing"
+operator = "Microsoft"
+operator_type = "company"
+bots = ["bingbot"]
+ip_ranges = ["https://example.test/bing.json"]
+rdns = ["search.msn.com"]
+
+[[verifier]]
+group = "openai"
+operator = "OpenAI"
+operator_type = "company"
+bots = ["GPTBot", "ChatGPT-User"]
+ip_ranges = ["https://example.test/openai.json"]
+
+[[verifier]]
+group = "yandex"
+operator = "Yandex"
+operator_type = "company"
+category = "search-engine"
+bots = ["YandexBot"]
+rdns = ["yandex.ru", "yandex.net", "yandex.com"]
+
+[[verifier]]
+group = "yacy"
+operator = "YaCy peer network (independent nodes)"
+operator_type = "distributed"
+category = "search-engine"
+bots = ["yacybot"]
+note = "Decentralised P2P crawler."
+
+[[cdn]]
+group = "cloudflare"
+ranges = ["https://example.test/cf-v4"]
+origin_ranges = ["104.23.0.0/24"]

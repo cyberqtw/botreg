@@ -1,0 +1,10 @@
+# botreg robots.txt rules, generated <ts>
+# data sources: fixtures (test data)
+# Do not edit by hand; change the policy and regenerate.
+# Append to your robots.txt. Bots that ignore robots.txt are handled by the server rules.
+
+User-agent: Brightbot 1.0
+User-agent: Bytespider
+User-agent: ClaudeBot
+User-agent: GPTBot
+Disallow: /

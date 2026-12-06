@@ -1,0 +1,27 @@
+{
+  "https://example.test/google.json": {
+    "prefixes": [
+      {
+        "ipv4Prefix": "66.249.64.0/27"
+      },
+      {
+        "ipv6Prefix": "2001:4860:4801:10::/64"
+      }
+    ]
+  },
+  "https://example.test/bing.json": {
+    "prefixes": [
+      {
+        "ipv4Prefix": "157.55.39.0/24"
+      }
+    ]
+  },
+  "https://example.test/openai.json": {
+    "prefixes": [
+      {
+        "ipv4Prefix": "104.208.184.192/28"
+      }
+    ]
+  },
+  "https://example.test/cf-v4": "104.16.0.0/13\n172.64.0.0/13\n"
+}

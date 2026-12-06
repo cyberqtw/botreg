@@ -1,0 +1,41 @@
+{
+  "notes": [
+    "botreg cloudflare rules, generated <ts>",
+    "mode: enforce",
+    "data sources: fixtures (test data)",
+    "Do not edit by hand; change the policy and regenerate.",
+    "No Cloudflare Radar data synced: impersonator rule skipped. Run `botreg sync` with CLOUDFLARE_API_TOKEN set to enable it.",
+    "Allowed bots need no rule. Custom rules are evaluated in order; keep these after your own allow/skip rules.",
+    "Rate limiting: Free plans allow one rule with period 10 s and mitigation_timeout 10 s; adjust before deploying."
+  ],
+  "phases": {
+    "http_request_firewall_custom": [
+      {
+        "description": "botreg: block (1)",
+        "expression": "((cf.client.bot and cf.verified_bot_category in {\"Security\"}) or lower(http.user_agent) contains \"acunetix\" or lower(http.user_agent) contains \"brightbot 1.0\" or lower(http.user_agent) contains \"bytespider\" or lower(http.user_agent) contains \"claudebot\" or lower(http.user_agent) contains \"gptbot\")",
+        "action": "block"
+      },
+      {
+        "description": "botreg: challenge (1)",
+        "expression": "(lower(http.user_agent) contains \"code/\" or lower(http.user_agent) contains \"codex\")",
+        "action": "managed_challenge"
+      }
+    ],
+    "http_ratelimit": [
+      {
+        "description": "botreg: ratelimit (1)",
+        "expression": "((cf.client.bot and cf.verified_bot_category in {\"Search Engine Optimization\"}) or lower(http.user_agent) contains \"yacybot\" or (not cf.client.bot and (http.user_agent contains \"bot\" or http.user_agent contains \"Bot\" or http.user_agent contains \"crawl\" or http.user_agent contains \"Crawl\" or http.user_agent contains \"spider\" or http.user_agent contains \"Spider\" or http.user_agent contains \"scraper\" or http.user_agent contains \"Scraper\")))",
+        "action": "block",
+        "ratelimit": {
+          "characteristics": [
+            "cf.colo.id",
+            "ip.src"
+          ],
+          "period": 60,
+          "requests_per_period": 30,
+          "mitigation_timeout": 600
+        }
+      }
+    ]
+  }
+}
